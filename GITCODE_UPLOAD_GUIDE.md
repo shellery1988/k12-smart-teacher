@@ -2,6 +2,27 @@
 
 本文档提供详细的 GitCode 上传步骤。
 
+## 维护已有仓库
+
+本项目的 Git 作者和提交者使用 `shellery1988`。已检出的仓库保留 `origin` 指向 GitHub，并添加 `gitcode` 指向 GitCode。
+
+```bash
+git fetch origin main
+git fetch gitcode main
+git log --left-right --oneline origin/main...gitcode/main
+```
+
+同步前确认待发布提交包含两个远端主分支的最新提交。若历史分叉，先检查双方变更、合并历史并运行测试。使用普通快进推送发布同一个提交，再核对两个远端的 SHA。
+
+```bash
+git push origin main
+git push gitcode main
+git ls-remote origin refs/heads/main
+git ls-remote gitcode refs/heads/main
+```
+
+两侧 SHA 一致表示同步完成。任一侧推送失败时，保留本地提交，恢复认证或处理远端新提交后再补推。
+
 ## 📋 前提条件
 
 - 已有 GitCode 账号（可使用 GitHub 账号登录）

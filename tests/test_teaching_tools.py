@@ -1,0 +1,143 @@
+import importlib.util
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class TeachingToolsTest(unittest.TestCase):
+    def setUp(self):
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.directory = Path(workspace.name)
+
+    def run_script(self, script, *args, no_site=False, expected=0):
+        interpreter = [sys.executable, "-S"] if no_site else [sys.executable]
+        result = subprocess.run(
+            [*interpreter, str(ROOT / "scripts" / script), *map(str, args)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        return result
+
+    def generate(self, subject, topic, grade, filename, *extra, **options):
+        return self.run_script(
+            "generate_paper.py", "--subject", subject, "--topic", topic, "--grade", grade,
+            "--output", self.directory / filename, *extra, **options,
+        )
+
+    def read_json(self, filename):
+        return json.loads((self.directory / filename).read_text(encoding="utf-8"))
+
+    def test_remainder_answer_and_topic_alias(self):
+        self.generate("数学", "最大公约数", "五年级", "gcd.json")
+        data = self.read_json("gcd.json")
+        self.assertEqual(data["practice_kind"], "worksheet")
+        item = data["questions"]["challenge"][-1]
+        dividend1, dividend2, remainder = map(int, re.findall(r"\d+", item["content"]))
+        answer = int(re.match(r"\d+", item["answer"])[0])
+        valid = [
+            divisor for divisor in range(remainder + 1, min(dividend1, dividend2) + 1)
+            if dividend1 % divisor == dividend2 % divisor == remainder
+        ]
+        self.assertEqual(answer, max(valid))
+
+    def test_markdown_preserves_answer_question_numbers(self):
+        self.generate("数学", "倒数", "六年级", "outline.md")
+        text = (self.directory / "outline.md").read_text(encoding="utf-8")
+        self.assertIn("3. ×", text.split("## 参考答案与评分要点")[1])
+
+    @unittest.skipUnless(importlib.util.find_spec("docx"), "python-docx 未安装")
+    def test_word_preserves_answer_question_numbers_and_reading_material(self):
+        from docx import Document
+
+        self.generate("数学", "倒数", "六年级", "outline.docx")
+        document = Document(self.directory / "outline.docx")
+        self.assertIn("3. ×", [paragraph.text for paragraph in document.paragraphs])
+        self.generate("语文", "阅读理解", "高一", "reading.docx", "--student-copy")
+        document = Document(self.directory / "reading.docx")
+        paragraphs = [paragraph.text for paragraph in document.paragraphs]
+        self.assertIn("阅读材料", paragraphs)
+        self.assertTrue(any("广场客流记录" in paragraph for paragraph in paragraphs))
+        self.assertNotIn("参考答案与评分要点", paragraphs)
+
+    def test_buoyancy_requires_appropriate_stage_and_supports_student_copy(self):
+        self.generate("物理", "浮力", "小学一年级", "too-early.json", expected=2)
+        self.assertFalse((self.directory / "too-early.json").exists())
+        result = self.generate("物理", "阿基米德原理", "8年级", "student.json", "--student-copy")
+        data = self.read_json("student.json")
+        items = [item for group in data["questions"].values() for item in group]
+        self.assertEqual(data["stage"], "初中")
+        self.assertEqual(len(items), 8)
+        self.assertTrue(all(set(item) == {"type", "content"} for item in items))
+        self.assertNotIn('"answer"', result.stdout)
+        self.assertNotIn('"hint"', result.stdout)
+
+    def test_reading_changes_with_stage_and_includes_scoring_guidance(self):
+        materials = set()
+        for grade in ("小学五年级", "七年级", "十一年级"):
+            with self.subTest(grade=grade):
+                self.generate("语文", "现代文阅读", grade, "reading.json")
+                data = self.read_json("reading.json")
+                materials.add(data["material"])
+                self.assertEqual(data["practice_kind"], "worksheet")
+                self.assertTrue(all(item["answer"] for group in data["questions"].values() for item in group))
+                self.assertIn("评分要点", data["questions"]["challenge"][0]["answer"])
+        self.assertEqual(len(materials), 3)
+
+    def test_word_fallback_still_respects_student_copy(self):
+        self.generate("物理", "浮力", "初二", "student.docx", "--student-copy", no_site=True)
+        text = (self.directory / "student.md").read_text(encoding="utf-8")
+        self.assertFalse((self.directory / "student.docx").exists())
+        self.assertNotIn("参考答案", text)
+        self.assertNotIn("提示：", text)
+
+    def learning(self, *args, **options):
+        return self.run_script("learning_record.py", "--db", self.directory / "learning.sqlite3", *args, **options)
+
+    def record(self, event, phase, result, help_level, student="小树", **options):
+        return self.learning(
+            "record", "--id", event, "--student", student, "--subject", "数学",
+            "--topic", "最大公因数", "--phase", phase, "--result", result, "--help-level", help_level,
+            "--date", "2026-12-01", **options,
+        )
+
+    def test_report_counts_independent_work_and_isolates_learners(self):
+        empty = self.learning("report", "--student", "小树")
+        self.assertEqual(json.loads(empty.stdout), [])
+        self.assertFalse((self.directory / "learning.sqlite3").exists())
+        self.record("one", "transfer", "correct", "hint")
+        self.record("two", "transfer", "correct", "none")
+        self.record("three", "retest", "incorrect", "none")
+        self.record("four", "retest", "correct", "none", student="小松")
+        summary, = json.loads(self.learning("report", "--student", "小树").stdout)
+        self.assertEqual(summary["attempts"], 3)
+        self.assertEqual(summary["independent_transfer"], {"correct": 1, "total": 1})
+        self.assertEqual(summary["independent_retest"], {"correct": 0, "total": 1})
+        self.assertEqual(json.loads(self.learning("forget", "--student", "小树").stdout), {"deleted": 3})
+        self.assertEqual(json.loads(self.learning("report", "--student", "小树").stdout), [])
+        self.assertEqual(len(json.loads(self.learning("report", "--student", "小松").stdout)), 1)
+
+    def test_record_retry_is_idempotent_even_when_concurrent(self):
+        def submit():
+            return json.loads(self.record("one", "transfer", "correct", "none").stdout)["recorded"]
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first, second = executor.submit(submit), executor.submit(submit)
+            self.assertEqual({first.result(), second.result()}, {False, True})
+        self.record("one", "transfer", "incorrect", "none", expected=1)
+        summary, = json.loads(self.learning("report", "--student", "小树").stdout)
+        self.assertEqual(summary["attempts"], 1)
+        self.assertEqual(summary["latest_attempt"]["result"], "correct")
+
+
+if __name__ == "__main__":
+    unittest.main()

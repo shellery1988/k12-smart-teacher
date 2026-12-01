@@ -11,6 +11,7 @@
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -18,6 +19,13 @@ from pathlib import Path
 SUPPORTED_SUBJECTS = ["语文", "数学", "英语", "物理", "化学", "生物", "历史", "地理", "政治"]
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 BALANCED_BANK_PATH = SKILL_ROOT / "references" / "balanced_topic_bank.json"
+CURATED_PAPERS_PATH = SKILL_ROOT / "references" / "curated_papers.json"
+GCD_TOPIC = "最大公因数"
+STAGE_GRADES = {
+    "小学": ("一", "二", "三", "四", "五", "六", "1", "2", "3", "4", "5", "6"),
+    "初中": ("七", "八", "九", "7", "8", "9"),
+    "高中": ("十", "十一", "十二", "10", "11", "12"),
+}
 LEVELS = [
     ("basic", "基础巩固", "⭐"),
     ("improve", "能力提高", "⭐⭐"),
@@ -44,12 +52,18 @@ def normalize_text(value, default):
 
 
 def detect_stage(grade):
-    if any(word in grade for word in ["初", "七", "八", "九"]):
-        return "初中"
-    if any(word in grade for word in ["高", "十", "十一", "十二"]):
-        return "高中"
-    if any(word in grade for word in ["一", "二", "三", "四", "五", "六", "小学"]):
+    grade = re.sub(r"\s+", "", grade)
+    if grade.startswith("小学"):
         return "小学"
+    if re.match(r"^初[中一二三123]", grade):
+        return "初中"
+    if re.match(r"^高[中一二三123]", grade):
+        return "高中"
+    match = re.match(r"^([一二三四五六七八九十]+|[0-9]+)(?:年级|$)", grade)
+    if match:
+        for stage, grades in STAGE_GRADES.items():
+            if match[1] in grades:
+                return stage
     return "通用"
 
 
@@ -92,12 +106,13 @@ def trim_questions(questions, basic_count, improve_count, challenge_count):
 
 
 def find_topic_profile(subject, topic):
-    topic_lower = topic.lower()
-    for profile in BANK.get(subject, []):
-        candidates = [profile.get("topic", "")] + profile.get("aliases", [])
-        if any(candidate and candidate.lower() in topic_lower for candidate in candidates):
+    topic_lower = topic.casefold()
+    profiles = BANK.get(subject, [])
+    for profile in profiles:
+        if topic_lower in {name.casefold() for name in [profile["topic"], *profile.get("aliases", [])]}:
             return profile
-    return None
+    matches = [profile for profile in profiles if profile["topic"].casefold() in topic_lower]
+    return matches[0] if len(matches) == 1 else None
 
 
 def generate_profile_questions(subject, topic, profile, basic_count=3, improve_count=3, challenge_count=2):
@@ -218,29 +233,25 @@ def generate_profile_questions(subject, topic, profile, basic_count=3, improve_c
 
 
 def generate_math_questions(topic, grade, basic_count=3, improve_count=3, challenge_count=2):
-    profile = find_topic_profile("数学", topic)
-    if profile and not ("最大公因数" in topic or "公因数" in topic):
-        return generate_profile_questions("数学", topic, profile, basic_count, improve_count, challenge_count)
-
-    questions = {"basic": [], "improve": [], "challenge": []}
-
-    if "最大公因数" in topic or "公因数" in topic:
+    if topic == GCD_TOPIC:
+        questions = {}
         questions["basic"] = [
             q("计算", "用短除法求下列各组数的最大公因数。\n（1）18 和 27　（2）24 和 36　（3）45 和 60", "9；12；15"),
-            q("填空", "如果 a 是 b 的倍数，那么 a 和 b 的最大公因数是（　　），最小公倍数是（　　）。", "b；a"),
+            q("填空", "a、b 是正整数。如果 a 是 b 的倍数，那么 a 和 b 的最大公因数是（　　），最小公倍数是（　　）。", "b；a"),
             q("判断", "判断对错。\n（1）两个数的最大公因数一定比这两个数都小。（　　）\n（2）如果两个数互质，它们的最大公因数是1。（　　）", "×；√"),
         ]
         questions["improve"] = [
             q("应用题", "有两根铁丝，一根长 72 厘米，另一根长 54 厘米。要截成同样长的小段且没有剩余，每小段最长是多少厘米？一共可以截成多少段？", "18厘米；7段", "同样长、没有剩余、最长 -> 最大公因数。"),
-            q("应用题", "48 本故事书和 64 本科技书平均分给若干个班，每班两类书数量都相同。最多可以分给多少个班？每班各多少本？", "16个班；故事书3本、科技书4本"),
+            q("应用题", "把 48 本故事书和 64 本科技书全部分给若干个班。每类书在各班之间平均分配。最多分给多少个班？每班各分到两类书多少本？", "16个班；故事书3本、科技书4本"),
             q("应用题", "长 84 厘米、宽 60 厘米的长方形彩纸剪成同样大的正方形且没有剩余，正方形边长最大是多少？最少剪成多少个？", "12厘米；35个"),
         ]
         questions["challenge"] = [
             q("思维题", "已知 a 和 b 的最大公因数是 12，最小公倍数是 72。如果 a = 36，那么 b = ？", "24"),
-            q("思维题", "一个数除 60 余 4，除 80 也余 4。这个数最大是多少？", "28", "这个数能同时整除 60-4 和 80-4。"),
+            q("思维题", "用同一个正整数分别作除数，60 和 88 除以它都余 4。这个除数最大是多少？", "28。56 和 84 的最大公因数是 28，且 4 小于 28。", "先减去余数，再找公因数。别忘了比较余数和除数。"),
         ]
         return trim_questions(questions, basic_count, improve_count, challenge_count)
 
+    questions = {"basic": [], "improve": [], "challenge": []}
     questions["basic"] = [
         q("概念填空", f"用自己的话解释“{topic}”的含义，并写出一个简单例子。"),
         q("基础计算", f"围绕“{topic}”设计并完成一道基础计算题，写出关键步骤。"),
@@ -259,10 +270,6 @@ def generate_math_questions(topic, grade, basic_count=3, improve_count=3, challe
 
 
 def generate_chinese_questions(topic, grade, basic_count=3, improve_count=3, challenge_count=2):
-    profile = find_topic_profile("语文", topic)
-    if profile:
-        return generate_profile_questions("语文", topic, profile, basic_count, improve_count, challenge_count)
-
     if topic_has(topic, "阅读", "现代文"):
         questions = {
             "basic": [
@@ -321,10 +328,6 @@ def generate_chinese_questions(topic, grade, basic_count=3, improve_count=3, cha
 
 
 def generate_english_questions(topic, grade, basic_count=3, improve_count=3, challenge_count=2):
-    profile = find_topic_profile("英语", topic)
-    if profile:
-        return generate_profile_questions("英语", topic, profile, basic_count, improve_count, challenge_count)
-
     if topic_has(topic, "现在完成时", "present perfect"):
         questions = {
             "basic": [
@@ -383,29 +386,6 @@ def generate_english_questions(topic, grade, basic_count=3, improve_count=3, cha
 
 
 def generate_science_questions(subject, topic, grade, basic_count=3, improve_count=3, challenge_count=2):
-    profile = find_topic_profile(subject, topic)
-    if profile:
-        return generate_profile_questions(subject, topic, profile, basic_count, improve_count, challenge_count)
-
-    if subject == "物理" and topic_has(topic, "浮力"):
-        questions = {
-            "basic": [
-                q("概念填空", "浸在液体中的物体受到液体对它向上的力，这个力叫（　　）。", "浮力"),
-                q("公式应用", "阿基米德原理公式可写为 F浮 = （　　）。", "G排 或 ρ液gV排"),
-                q("判断", "物体漂浮时，浮力一定等于重力。（　　）", "√"),
-            ],
-            "improve": [
-                q("计算", "一个物体排开水的体积为 2×10^-4 m³，水的密度为 1.0×10³ kg/m³，g取10 N/kg，求浮力。", "2 N"),
-                q("现象分析", "为什么轮船是钢铁做的却能浮在水面上？", "关键：做成空心后排开水的体积增大，浮力可等于重力。"),
-                q("实验探究", "用弹簧测力计测物体在空气中和水中的示数，如何求浮力？", "空气中示数 - 水中示数。"),
-            ],
-            "challenge": [
-                q("综合分析", "同一木块分别漂浮在清水和盐水中，哪种液体中露出水面的体积更大？说明理由。", "盐水中更大；密度更大，需要排开更小体积即可平衡重力。"),
-                q("变量控制", "设计实验探究浮力大小是否与液体密度有关，写出控制变量和改变变量。"),
-            ],
-        }
-        return trim_questions(questions, basic_count, improve_count, challenge_count)
-
     if subject == "化学" and topic_has(topic, "化学方程式", "方程式"):
         questions = {
             "basic": [
@@ -469,10 +449,6 @@ def generate_science_questions(subject, topic, grade, basic_count=3, improve_cou
 
 
 def generate_humanities_questions(subject, topic, grade, basic_count=3, improve_count=3, challenge_count=2):
-    profile = find_topic_profile(subject, topic)
-    if profile:
-        return generate_profile_questions(subject, topic, profile, basic_count, improve_count, challenge_count)
-
     if subject == "历史" and topic_has(topic, "辛亥革命"):
         questions = {
             "basic": [
@@ -554,7 +530,11 @@ def generate_humanities_questions(subject, topic, grade, basic_count=3, improve_
     return trim_questions(questions, basic_count, improve_count, challenge_count)
 
 
-def generate_questions(subject, topic, grade, basic_count, improve_count, challenge_count):
+def generate_questions(subject, topic, grade, basic_count, improve_count, challenge_count, profile=None):
+    if profile:
+        topic = profile["topic"]
+        if subject != "数学" or topic != GCD_TOPIC:
+            return generate_profile_questions(subject, topic, profile, basic_count, improve_count, challenge_count)
     if subject == "数学":
         return generate_math_questions(topic, grade, basic_count, improve_count, challenge_count)
     if subject == "语文":
@@ -568,22 +548,46 @@ def generate_questions(subject, topic, grade, basic_count, improve_count, challe
     raise PaperGenerationError(f"暂不支持“{subject}”。可用学科：{'、'.join(SUPPORTED_SUBJECTS)}。")
 
 
-def validate_questions(questions):
+def validate_questions(questions, ready):
     total = sum(len(items) for items in questions.values())
     if total == 0:
         raise PaperGenerationError("没有生成任何题目。请换一个更明确的知识点，例如“最大公因数”“现在完成时”“牛顿第二定律”。")
+    if ready:
+        for level, _, _ in LEVELS:
+            for index, item in enumerate(questions.get(level, []), 1):
+                if not item.get("content", "").strip() or not item.get("answer", "").strip():
+                    raise PaperGenerationError(f"题库中的 {level} 第 {index} 题缺少题干、答案或评分要点。")
 
 
-def build_output_data(args, questions):
-    return {
+def build_output_data(args, stage, questions, ready, material):
+    validate_questions(questions, ready)
+    if args.student_copy:
+        questions = {
+            level: [{key: item[key] for key in ("type", "content")} for item in items]
+            for level, items in questions.items()
+        }
+    note = (
+        "请按年级和已学方法选题。"
+        if ready else
+        "这是备课提纲，有些题需要补入题干、材料或评分要点后才能给学生作答。"
+    )
+    data = {
         "subject": args.subject,
         "topic": args.topic,
         "student": args.student,
         "grade": args.grade,
-        "stage": detect_stage(args.grade),
+        "stage": stage,
         "questions": questions,
-        "usage_note": "九大学科均衡题库中的主题会优先生成三层梯度练习；其他主题使用学科兜底模板，正式给孩子使用前建议老师或家长快速浏览一遍。"
+        "practice_kind": "worksheet" if ready else "outline",
+        "usage_note": note,
     }
+    if material:
+        data["material"] = material
+    return data
+
+
+def numbered_answers(items):
+    return [(index, item["answer"]) for index, item in enumerate(items, 1) if item.get("answer")]
 
 
 def render_markdown(data):
@@ -597,21 +601,29 @@ def render_markdown(data):
         "> 先回顾讲解，再完成练习；遇到不会的题，先写出想到的步骤。",
         "",
     ]
+    if data.get("material"):
+        lines.extend(["## 阅读材料", "", data["material"], ""])
     for key, title, star in LEVELS:
+        items = data["questions"].get(key, [])
+        if not items:
+            continue
         lines.extend([f"## {title} {star}", ""])
-        for index, item in enumerate(data["questions"].get(key, []), 1):
+        for index, item in enumerate(items, 1):
             lines.append(f"{index}. 【{item['type']}】{item['content']}")
             if item.get("hint"):
                 lines.append(f"   - 提示：{item['hint']}")
             lines.append("")
-    lines.extend(["## 参考答案", ""])
+    has_answers = False
     for key, title, _ in LEVELS:
-        answer_items = [item for item in data["questions"].get(key, []) if item.get("answer")]
-        if not answer_items:
+        answers = numbered_answers(data["questions"].get(key, []))
+        if not answers:
             continue
+        if not has_answers:
+            lines.extend(["## 参考答案与评分要点", ""])
+            has_answers = True
         lines.append(f"### {title}")
-        for index, item in enumerate(answer_items, 1):
-            lines.append(f"{index}. {item['answer']}")
+        for index, answer in answers:
+            lines.append(f"{index}. {answer}")
         lines.append("")
     lines.append(f"> {data['usage_note']}")
     return "\n".join(lines)
@@ -634,26 +646,32 @@ def write_docx(path, data):
     document.add_heading(f"{data['student']}的{data['subject']}练习", 0)
     document.add_paragraph(f"年级：{data['grade']}    学段：{data['stage']}    知识点：{data['topic']}")
     document.add_paragraph("先回顾讲解，再完成练习；遇到不会的题，先写出想到的步骤。")
+    if data.get("material"):
+        document.add_heading("阅读材料", level=1)
+        for paragraph in data["material"].split("\n\n"):
+            document.add_paragraph(paragraph)
 
     for key, title, star in LEVELS:
+        items = data["questions"].get(key, [])
+        if not items:
+            continue
         document.add_heading(f"{title} {star}", level=1)
-        for index, item in enumerate(data["questions"].get(key, []), 1):
+        for index, item in enumerate(items, 1):
             document.add_paragraph(f"{index}. 【{item['type']}】{item['content']}")
             if item.get("hint"):
                 document.add_paragraph(f"提示：{item['hint']}")
 
-    document.add_heading("参考答案", level=1)
     has_answers = False
     for key, title, _ in LEVELS:
-        answer_items = [item for item in data["questions"].get(key, []) if item.get("answer")]
-        if not answer_items:
+        answers = numbered_answers(data["questions"].get(key, []))
+        if not answers:
             continue
-        has_answers = True
+        if not has_answers:
+            document.add_heading("参考答案与评分要点", level=1)
+            has_answers = True
         document.add_heading(title, level=2)
-        for index, item in enumerate(answer_items, 1):
-            document.add_paragraph(f"{index}. {item['answer']}")
-    if not has_answers:
-        document.add_paragraph("开放题暂无唯一答案，请根据讲解要点和表达完整度评价。")
+        for index, answer in answers:
+            document.add_paragraph(f"{index}. {answer}")
 
     document.add_paragraph(data["usage_note"])
     document.save(path)
@@ -711,16 +729,17 @@ def parse_args(argv):
     parser.add_argument("--list-examples", action="store_true", help="列出当前内置专项/推荐主题示例")
     parser.add_argument("--subject", help=f"学科：{'、'.join(SUPPORTED_SUBJECTS)}")
     parser.add_argument("--topic", help="知识点主题，例如：最大公因数、阅读理解、现在完成时")
-    parser.add_argument("--student", help="学生姓名")
+    parser.add_argument("--student", default="同学", help="学生昵称，省略时使用“同学”")
     parser.add_argument("--grade", help="年级，例如：小学五年级、初二、高一")
     parser.add_argument("--output", help="输出文件路径，支持 .docx/.md/.json")
     parser.add_argument("--basic-count", type=positive_int, default=3, help="基础巩固题数量，默认3")
     parser.add_argument("--improve-count", type=positive_int, default=3, help="能力提高题数量，默认3")
     parser.add_argument("--challenge-count", type=positive_int, default=2, help="拓展挑战题数量，默认2")
+    parser.add_argument("--student-copy", action="store_true", help="仅输出学生卷，隐藏提示和参考答案")
     args = parser.parse_args(argv)
     if args.list_examples:
         return args
-    missing = [name for name in ["subject", "topic", "student", "grade", "output"] if not getattr(args, name)]
+    missing = [name for name in ["subject", "topic", "grade", "output"] if not getattr(args, name)]
     if missing:
         raise PaperGenerationError(f"缺少必要参数：{', '.join('--' + name.replace('_', '-') for name in missing)}。可先运行 --list-examples 查看示例。")
     if args.subject not in SUPPORTED_SUBJECTS:
@@ -738,16 +757,24 @@ def main(argv=None):
         args.student = normalize_text(args.student, "同学")
         args.grade = normalize_text(args.grade, "未提供年级")
 
-        questions = generate_questions(
-            args.subject,
-            args.topic,
-            args.grade,
-            args.basic_count,
-            args.improve_count,
-            args.challenge_count,
-        )
-        validate_questions(questions)
-        data = build_output_data(args, questions)
+        profile = find_topic_profile(args.subject, args.topic)
+        stage = detect_stage(args.grade)
+        canonical = profile["topic"] if profile else args.topic
+        curated = json.loads(CURATED_PAPERS_PATH.read_text(encoding="utf-8"))
+        stage_papers = curated.get(args.subject, {}).get(canonical, {})
+        ready_math = args.subject == "数学" and canonical == GCD_TOPIC
+        supported_stages = list(stage_papers) or (["小学"] if ready_math else [])
+        if supported_stages and stage not in supported_stages:
+            stages = "、".join(supported_stages)
+            raise PaperGenerationError(f"“{canonical}”的现成试卷适用学段为{stages}。请核对年级，或结合学生已学内容另外编写适龄题目。")
+        paper = stage_papers.get(stage)
+        counts = (args.basic_count, args.improve_count, args.challenge_count)
+        if paper:
+            questions = trim_questions(paper["questions"], *counts)
+        else:
+            questions = generate_questions(args.subject, canonical, args.grade, *counts, profile=profile)
+        material = paper.get("material") if paper else None
+        data = build_output_data(args, stage, questions, bool(paper) or ready_math, material)
         saved_path = write_output(args.output, data)
 
         print(json.dumps(data, ensure_ascii=False, indent=2))

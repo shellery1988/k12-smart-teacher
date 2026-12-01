@@ -46,6 +46,7 @@ Thumbs.db
 *.docx
 *.pdf
 *.zip
+learning.sqlite3*
 
 # Logs
 *.log
