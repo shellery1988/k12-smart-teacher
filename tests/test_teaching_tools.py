@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import unquote
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,7 +78,9 @@ class TeachingToolsTest(unittest.TestCase):
         items = [item for group in data["questions"].values() for item in group]
         self.assertEqual(data["stage"], "初中")
         self.assertEqual(len(items), 8)
-        self.assertTrue(all(set(item) == {"type", "content"} for item in items))
+        self.assertTrue(all(set(item) <= {"type", "content", "figure"} for item in items))
+        figure = data["questions"]["improve"][1]["figure"]
+        self.assertTrue((self.directory / figure["file"]).is_file())
         self.assertNotIn('"answer"', result.stdout)
         self.assertNotIn('"hint"', result.stdout)
 
@@ -99,6 +102,77 @@ class TeachingToolsTest(unittest.TestCase):
         self.assertFalse((self.directory / "student.docx").exists())
         self.assertNotIn("参考答案", text)
         self.assertNotIn("提示：", text)
+        self.assertIn("buoyancy-volume-problem.png", text)
+        self.assertNotIn("buoyancy-volume-solution.png", text)
+
+    def test_outline_cannot_be_exported_as_student_worksheet(self):
+        args = ("数学", "倒数", "六年级")
+        blocked = self.generate(*args, "student.md", "--student-copy", expected=2)
+        self.assertIn("备课提纲", blocked.stderr)
+        self.assertFalse((self.directory / "student.md").exists())
+        self.generate(*args, "outline.json")
+        self.assertEqual(self.read_json("outline.json")["practice_kind"], "outline")
+
+    def test_grade_range_blocks_out_of_range_worksheets(self):
+        for subject, topic, grade in (
+            ("数学", "最大公因数", "小学一年级"),
+            ("数学", "分数应用题", "五年级"),
+            ("物理", "浮力", "初一"),
+        ):
+            with self.subTest(subject=subject, topic=topic, grade=grade):
+                result = self.generate(subject, topic, grade, "blocked.md", expected=2)
+                self.assertIn("核对年级", result.stderr)
+                self.assertFalse((self.directory / "blocked.md").exists())
+
+    def test_textbook_alignment_requires_verified_edition_and_term(self):
+        self.generate("数学", "分数应用题", "六年级", "general.json")
+        general = self.read_json("general.json")
+        self.assertEqual(general["alignment"]["kind"], "general")
+        self.assertNotIn("textbook", general["alignment"])
+        self.assertEqual(len(general["questions"]["basic"]), 3)
+        self.generate("数学", "分数除法", "小学6年级上册", "textbook.json",
+                      "--textbook", "人教版", "--unit", "分数除法")
+        verified = self.read_json("textbook.json")["alignment"]
+        self.assertEqual(verified["kind"], "textbook")
+        self.assertEqual(verified["grade_number"], 6)
+        self.assertEqual(verified["textbook"]["unit"], "分数除法")
+        self.assertTrue(verified["textbook"]["source"].startswith("https://www.moe.gov.cn/"))
+        for grade, textbook, unit in (("六年级上册", "北师大版", "分数除法"),
+                                      ("六年级下册", "人教版", "分数除法"),
+                                      ("六年级上册", "人教版", "圆")):
+            with self.subTest(grade=grade, textbook=textbook, unit=unit):
+                self.generate("数学", "分数应用题", grade, "unverified.json",
+                              "--textbook", textbook, "--unit", unit, expected=2)
+                self.assertFalse((self.directory / "unverified.json").exists())
+
+    def test_markdown_figure_links_remain_portable_without_solution_assets(self):
+        filename = "六上 分数.md"
+        args = ("数学", "分数应用题", "六年级上册", filename)
+        self.generate(*args)
+        path = self.directory / filename
+        teacher_links = re.findall(r"!\[[^\]]+\]\(([^)]+)\)", path.read_text())
+        self.assertEqual(len(teacher_links), 2)
+        self.generate(*args, "--student-copy")
+        links = re.findall(r"!\[[^\]]+\]\(([^)]+)\)", path.read_text())
+        self.assertEqual(len(links), 1)
+        figure = self.directory / unquote(links[0])
+        self.assertEqual(figure.name, "fraction-tank-problem.png")
+        self.assertEqual([item.name for item in figure.parent.iterdir()], [figure.name])
+
+    @unittest.skipUnless(importlib.util.find_spec("docx"), "python-docx 未安装")
+    def test_word_student_and_teacher_embed_the_right_figures(self):
+        from docx import Document
+
+        args = ("数学", "分数应用题", "六年级")
+        self.generate(*args, "student.docx", "--student-copy")
+        self.generate(*args, "teacher.docx")
+        student = Document(self.directory / "student.docx")
+        teacher = Document(self.directory / "teacher.docx")
+        self.assertEqual(len(student.inline_shapes), 1)
+        self.assertEqual(len(teacher.inline_shapes), 2)
+        self.assertIn("18 升", student.inline_shapes[0]._inline.docPr.get("descr"))
+        self.assertIn("30 升", teacher.inline_shapes[1]._inline.docPr.get("descr"))
+        self.assertFalse(any("30 升" in p.text for p in student.paragraphs))
 
     def learning(self, *args, **options):
         return self.run_script("learning_record.py", "--db", self.directory / "learning.sqlite3", *args, **options)

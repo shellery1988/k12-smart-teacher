@@ -21,7 +21,7 @@
 
 ## 2. 九大学科均衡主题
 
-每科有 4 个高频主题。最大公因数、浮力、语文阅读理解有现成试卷，其余主题提供基础、提高、挑战三层备课提纲。
+每科有 4 个高频主题。最大公因数、分数应用题、浮力和语文阅读理解有现成试卷。其余主题提供基础、提高、挑战三层备课提纲。
 
 | 学科 | 内置主题 |
 |------|----------|
@@ -43,14 +43,16 @@ python3 scripts/generate_paper.py --list-examples
 
 ```bash
 python3 scripts/generate_paper.py \
-  --subject 物理 \
-  --topic 浮力 \
-  --grade 初二 \
+  --subject 数学 \
+  --topic 分数应用题 \
+  --grade 六年级上册 \
+  --textbook 人教版 \
+  --unit 分数除法 \
   --student-copy \
-  --output 浮力-学生卷.md
+  --output 分数应用题-学生卷.md
 ```
 
-完整输出示例见 `OUTPUT_EXAMPLES.md`。
+只指定年级时，分数应用题输出通用练习。Markdown 和 JSON 配图放在输出文件旁边，分享时请一起发送图片目录。完整输出示例见 `OUTPUT_EXAMPLES.md`。
 
 ## 4. 出问题怎么办
 

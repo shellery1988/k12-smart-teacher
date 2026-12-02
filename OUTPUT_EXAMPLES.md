@@ -27,6 +27,7 @@ python3 scripts/generate_paper.py \
 - 年级：初二
 - 知识点：浮力
 - 学段：初中
+- 适用范围：通用练习
 
 > 先回顾讲解，再完成练习；遇到不会的题，先写出想到的步骤。
 
@@ -46,7 +47,7 @@ python3 scripts/generate_paper.py \
 2. 2 N。排水体积为 0.0002 m³，浮力等于 1000 × 10 × 0.0002 N。
 ```
 
-打印给学生时，使用 `--student-copy` 隐去答案和提示。语文阅读卷会在题目前附阅读材料。
+打印给学生时，使用 `--student-copy` 隐去答案、提示和讲解图。语文阅读卷会在题目前附阅读材料。Markdown 和 JSON 的图片保存在输出文件旁边的目录，分享时请一起发送。Word 的图片已嵌在文档里。
 
 ## 3. JSON 输出适合什么
 
@@ -70,6 +71,7 @@ JSON 会包含这些字段：
   "student": "小美",
   "grade": "初二",
   "stage": "初中",
+  "alignment": {"kind": "general", "grade_number": 8, "term": null},
   "questions": {
     "basic": [],
     "improve": [],

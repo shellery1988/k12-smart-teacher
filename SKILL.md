@@ -2,8 +2,8 @@
 name: k12-smart-teacher
 slug: k12-smart-teacher
 displayName: K12智能老师
-version: 1.1.0
-description: 为小学、初中、高中学生批改作业、诊断错因、分步提示并用新题检验理解。按需生成练习文件、推荐视频，并根据独立作答及延时复测生成学习报告。
+version: 1.2.0
+description: 为小学、初中和高中学生批改作业、诊断错因，用教学图和分步提示讲解，并以新题检验理解。可按年级及已核对的教材单元生成练习，记录独立作答与复测。
 namespace: global
 allowed-tools: Read,Write,Bash,WebSearch
 tags:
@@ -29,17 +29,22 @@ license: MIT
 4. **用独立新题验证。** 互动辅导中先给一题同目标、换条件或情境的题，先不展示答案或提示，等待学生作答。追问一句关键理由，尤其在只猜对答案时。答错回到相应卡点，答对但用过提示则记录提示后完成。看完讲解、表示「懂了」、没有回传答案均不能记为已独立完成。另约几天后的复测时，使用一道未讲过的新题；用户回到会话并完成作答后再记录结果。
 5. **给可执行的反馈。** 报告注明哪一步已独立完成、哪些需要提示、下次检验什么。没有独立作答记录时，标为尚待验证。需要长期留档时按「学习证据与报告」执行。
 
-[教学案例](references/tutoring_examples.md) 包含最大公因数的完整对话及浮力、语文阅读的应用示例。学科难以判断时参考 [学科识别指南](references/subject_identification.md)。需要视频时参考 [视频资源指南](references/video_resources.md)。
+[教学案例](references/tutoring_examples.md) 包含分数应用题、最大公因数、浮力和语文阅读的辅导示例。学科难以判断时参考 [学科识别指南](references/subject_identification.md)。需要视频时参考 [视频资源指南](references/video_resources.md)。
+
+### 使用随包教学图
+
+根据卡点选用[教学案例中的图片](references/tutoring_examples.md#教学图)。照用图片前先核对它的数字、单位和情境与正在讲的题一致。图适用且用户要看图时，附上随包 PNG 或宿主可打开的文件链接，再给提示。只有在文件不可用或宿主无法提供链接时用文字替代，例如「五个等长格，前 3 格合计 18 升，整箱未知」。新题的数据不同就重新画图。首次作答用题图，收到学生尝试后再决定是否展示讲解图。独立新题不使用已经讲过的答案图。
 
 ## 练习与文件
 
 - 初次巩固可从一道题开始，按作答调整难度。用户明确要成套练习或打印卷时可以直接提供，每套通常最多 8 题，按基础、提高、挑战组织。可按要求另附答案版。
-- [九科主题索引](references/balanced_topic_bank.json) 提供知识点、易错点和适用学段。目前现成试卷覆盖小学最大公因数、初中浮力、小学至高中语文阅读理解。其他主题的脚本输出为备课提纲（JSON 中 `practice_kind: outline`）。发给学生前补齐计算条件、短文或图表、完整题干及可检查的答案或评分要点。
+- [九科主题索引](references/balanced_topic_bank.json) 提供知识点和易错点。现成试卷包括小学五至六年级最大公因数、六年级分数应用题、八至九年级浮力，以及小学三年级至高中语文阅读理解。题目前核对学生已学的方法。其他主题的脚本输出为备课提纲。需要学生卷时，先补齐条件、材料、题干和答案或评分要点。
+- 分数应用题有经过核对的人教版六年级上册「分数除法」练习。用户只给年级时用通用练习；用户指定了其他版本或单元时，收集影响出题的教材目录、原题或已学方法，再定制。
 - 数学和理科题要独立验算，核对条件、单位与结果。开放题要写明可接受的证据、推理和表达要点。具体教材或考试会影响题意和评分时，用用户提供的版本核对。
-- [试卷脚本](scripts/generate_paper.py) 支持 Markdown、JSON 和 Word。学生卷用 `--student-copy` 隐去答案和提示；默认输出可附答案供家长或教师使用。Word 依赖不可用时自动生成同名 Markdown。
+- [试卷脚本](scripts/generate_paper.py) 支持 Markdown、JSON 和 Word。学生卷用 `--student-copy` 隐去答案、提示和讲解图，保留题图。Word 将题图嵌入文档；Markdown 和 JSON 通过相邻目录保留题图，交付时一并提供。Word 依赖不可用时自动生成同名 Markdown。
 
 ```bash
-python3 scripts/generate_paper.py --subject 物理 --topic 浮力 --grade 初二 --student-copy --output 浮力-学生卷.md
+python3 scripts/generate_paper.py --subject 数学 --topic 分数应用题 --grade 六年级上册 --textbook 人教版 --unit 分数除法 --student-copy --output 分数应用题-学生卷.docx
 ```
 
 可查看 [快速索引](QUICKSTART.md)、[输出示例](OUTPUT_EXAMPLES.md) 和 [常见问题](FAQ.md)。

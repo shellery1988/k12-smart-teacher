@@ -10,22 +10,22 @@
 """
 
 import argparse
+import copy
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 
 SUPPORTED_SUBJECTS = ["语文", "数学", "英语", "物理", "化学", "生物", "历史", "地理", "政治"]
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 BALANCED_BANK_PATH = SKILL_ROOT / "references" / "balanced_topic_bank.json"
 CURATED_PAPERS_PATH = SKILL_ROOT / "references" / "curated_papers.json"
-GCD_TOPIC = "最大公因数"
-STAGE_GRADES = {
-    "小学": ("一", "二", "三", "四", "五", "六", "1", "2", "3", "4", "5", "6"),
-    "初中": ("七", "八", "九", "7", "8", "9"),
-    "高中": ("十", "十一", "十二", "10", "11", "12"),
-}
+FIGURES_DIR = SKILL_ROOT / "assets" / "diagrams"
+CHINESE_GRADES = ("一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二")
+TERMS = {"上": "上册", "下": "下册"}
 LEVELS = [
     ("basic", "基础巩固", "⭐"),
     ("improve", "能力提高", "⭐⭐"),
@@ -51,20 +51,32 @@ def normalize_text(value, default):
     return value if value else default
 
 
-def detect_stage(grade):
-    grade = re.sub(r"\s+", "", grade)
-    if grade.startswith("小学"):
-        return "小学"
-    if re.match(r"^初[中一二三123]", grade):
-        return "初中"
-    if re.match(r"^高[中一二三123]", grade):
-        return "高中"
-    match = re.match(r"^([一二三四五六七八九十]+|[0-9]+)(?:年级|$)", grade)
+def parse_grade(grade):
+    compact = re.sub(r"\s+", "", grade)
+    term_match = re.search(r"([上下])(?:册|学期)?$", compact)
+    term = TERMS[term_match[1]] if term_match else None
+    for prefix, stage, offset in (("初", "初中", 6), ("高", "高中", 9)):
+        match = re.match(rf"^{prefix}([一二三123])", compact)
+        if match:
+            year = int(match[1]) if match[1].isdigit() else CHINESE_GRADES.index(match[1]) + 1
+            return stage, offset + year, term
+
+    match = re.match(r"^(小学|初中|高中)?([一二三四五六七八九十]+|[0-9]+)(?:年级|(?=[上下]|$))", compact)
     if match:
-        for stage, grades in STAGE_GRADES.items():
-            if match[1] in grades:
-                return stage
-    return "通用"
+        word = match[2]
+        if word.isdigit():
+            number = int(word)
+        else:
+            number = CHINESE_GRADES.index(word) + 1 if word in CHINESE_GRADES else 0
+        if 1 <= number <= 12:
+            stage = "小学" if number <= 6 else "初中" if number <= 9 else "高中"
+            if not match[1] or match[1] == stage:
+                return stage, number, term
+            raise PaperGenerationError(f"“{grade}”里的学段和年级不一致，请核对。")
+    for stage in ("小学", "初中", "高中"):
+        if compact.startswith(stage):
+            return stage, None, term
+    return "通用", None, term
 
 
 def q(qtype, content, answer="", hint=""):
@@ -106,10 +118,10 @@ def trim_questions(questions, basic_count, improve_count, challenge_count):
 
 
 def find_topic_profile(subject, topic):
-    topic_lower = topic.casefold()
+    topic_lower = topic.casefold().replace(" ", "")
     profiles = BANK.get(subject, [])
     for profile in profiles:
-        if topic_lower in {name.casefold() for name in [profile["topic"], *profile.get("aliases", [])]}:
+        if topic_lower in {name.casefold().replace(" ", "") for name in [profile["topic"], *profile.get("aliases", [])]}:
             return profile
     matches = [profile for profile in profiles if profile["topic"].casefold() in topic_lower]
     return matches[0] if len(matches) == 1 else None
@@ -233,24 +245,6 @@ def generate_profile_questions(subject, topic, profile, basic_count=3, improve_c
 
 
 def generate_math_questions(topic, grade, basic_count=3, improve_count=3, challenge_count=2):
-    if topic == GCD_TOPIC:
-        questions = {}
-        questions["basic"] = [
-            q("计算", "用短除法求下列各组数的最大公因数。\n（1）18 和 27　（2）24 和 36　（3）45 和 60", "9；12；15"),
-            q("填空", "a、b 是正整数。如果 a 是 b 的倍数，那么 a 和 b 的最大公因数是（　　），最小公倍数是（　　）。", "b；a"),
-            q("判断", "判断对错。\n（1）两个数的最大公因数一定比这两个数都小。（　　）\n（2）如果两个数互质，它们的最大公因数是1。（　　）", "×；√"),
-        ]
-        questions["improve"] = [
-            q("应用题", "有两根铁丝，一根长 72 厘米，另一根长 54 厘米。要截成同样长的小段且没有剩余，每小段最长是多少厘米？一共可以截成多少段？", "18厘米；7段", "同样长、没有剩余、最长 -> 最大公因数。"),
-            q("应用题", "把 48 本故事书和 64 本科技书全部分给若干个班。每类书在各班之间平均分配。最多分给多少个班？每班各分到两类书多少本？", "16个班；故事书3本、科技书4本"),
-            q("应用题", "长 84 厘米、宽 60 厘米的长方形彩纸剪成同样大的正方形且没有剩余，正方形边长最大是多少？最少剪成多少个？", "12厘米；35个"),
-        ]
-        questions["challenge"] = [
-            q("思维题", "已知 a 和 b 的最大公因数是 12，最小公倍数是 72。如果 a = 36，那么 b = ？", "24"),
-            q("思维题", "用同一个正整数分别作除数，60 和 88 除以它都余 4。这个除数最大是多少？", "28。56 和 84 的最大公因数是 28，且 4 小于 28。", "先减去余数，再找公因数。别忘了比较余数和除数。"),
-        ]
-        return trim_questions(questions, basic_count, improve_count, challenge_count)
-
     questions = {"basic": [], "improve": [], "challenge": []}
     questions["basic"] = [
         q("概念填空", f"用自己的话解释“{topic}”的含义，并写出一个简单例子。"),
@@ -532,9 +526,7 @@ def generate_humanities_questions(subject, topic, grade, basic_count=3, improve_
 
 def generate_questions(subject, topic, grade, basic_count, improve_count, challenge_count, profile=None):
     if profile:
-        topic = profile["topic"]
-        if subject != "数学" or topic != GCD_TOPIC:
-            return generate_profile_questions(subject, topic, profile, basic_count, improve_count, challenge_count)
+        return generate_profile_questions(subject, profile["topic"], profile, basic_count, improve_count, challenge_count)
     if subject == "数学":
         return generate_math_questions(topic, grade, basic_count, improve_count, challenge_count)
     if subject == "语文":
@@ -548,6 +540,14 @@ def generate_questions(subject, topic, grade, basic_count, improve_count, challe
     raise PaperGenerationError(f"暂不支持“{subject}”。可用学科：{'、'.join(SUPPORTED_SUBJECTS)}。")
 
 
+def figure_source(figure):
+    relative = Path(figure["file"])
+    path = SKILL_ROOT / relative
+    if relative.is_absolute() or path.parent != FIGURES_DIR or path.suffix != ".png" or not path.is_file():
+        raise PaperGenerationError(f"题库中的教学图不可用：{relative}。")
+    return path
+
+
 def validate_questions(questions, ready):
     total = sum(len(items) for items in questions.values())
     if total == 0:
@@ -557,13 +557,43 @@ def validate_questions(questions, ready):
             for index, item in enumerate(questions.get(level, []), 1):
                 if not item.get("content", "").strip() or not item.get("answer", "").strip():
                     raise PaperGenerationError(f"题库中的 {level} 第 {index} 题缺少题干、答案或评分要点。")
+                for field in ("figure", "solution_figure"):
+                    if field in item:
+                        figure_source(item[field])
 
 
-def build_output_data(args, stage, questions, ready, material):
+def resolve_alignment(args, paper, grade_number, grade_term):
+    if args.term and grade_term and args.term != grade_term:
+        raise PaperGenerationError("年级中的学期与 --term 不一致，请核对。")
+    term = args.term or grade_term
+    alignment = {"kind": "general", "grade_number": grade_number, "term": term}
+    grade_range = paper.get("grade_range")
+    if grade_range and (grade_number is None or not grade_range[0] <= grade_number <= grade_range[1]):
+        start, end = grade_range
+        years = f"{start} 年级" if start == end else f"{start}–{end} 年级"
+        raise PaperGenerationError(f"该试卷适用于 {years}。请核对年级和已学内容。")
+    if paper.get("prerequisites"):
+        alignment["prerequisites"] = paper["prerequisites"]
+    if args.textbook or args.unit:
+        match = paper.get("textbook")
+        textbook = "人教版" if args.textbook == "人民教育出版社" else args.textbook
+        if not match or textbook != match["name"] or term != match["term"] or (args.unit and args.unit != match["unit"]):
+            if not match:
+                raise PaperGenerationError("该主题暂无经过核对的教材对应关系。可省略教材和单元，改用通用练习。")
+            raise PaperGenerationError(
+                f"该主题目前仅核对了{match['name']}、{match['term']}《{match['unit']}》。"
+                "请核对教材信息，或省略教材和单元生成通用练习。"
+            )
+        alignment.update(kind="textbook", textbook=match)
+    return alignment
+
+
+def build_output_data(args, stage, questions, paper, alignment):
+    ready = bool(paper)
     validate_questions(questions, ready)
     if args.student_copy:
         questions = {
-            level: [{key: item[key] for key in ("type", "content")} for item in items]
+            level: [{key: item[key] for key in ("type", "content", "figure") if key in item} for item in items]
             for level, items in questions.items()
         }
     note = (
@@ -577,17 +607,38 @@ def build_output_data(args, stage, questions, ready, material):
         "student": args.student,
         "grade": args.grade,
         "stage": stage,
+        "alignment": alignment,
         "questions": questions,
+        "student_copy": args.student_copy,
         "practice_kind": "worksheet" if ready else "outline",
         "usage_note": note,
     }
-    if material:
-        data["material"] = material
+    if paper.get("material"):
+        data["material"] = paper["material"]
     return data
 
 
 def numbered_answers(items):
-    return [(index, item["answer"]) for index, item in enumerate(items, 1) if item.get("answer")]
+    return [(index, item) for index, item in enumerate(items, 1) if item.get("answer")]
+
+
+def alignment_label(data):
+    textbook = data["alignment"].get("textbook")
+    if textbook:
+        return f"{textbook['name']} {textbook['term']} · {textbook['unit']}（原创练习）"
+    return "通用练习" if data["practice_kind"] == "worksheet" else "备课提纲"
+
+
+def teacher_alignment_notes(data):
+    if data["student_copy"]:
+        return []
+    alignment = data["alignment"]
+    notes = []
+    if alignment.get("prerequisites"):
+        notes.append(f"适合已学内容：{alignment['prerequisites']}")
+    if alignment.get("textbook"):
+        notes.append(f"教材章节依据：{alignment['textbook']['source']}")
+    return notes
 
 
 def render_markdown(data):
@@ -597,6 +648,8 @@ def render_markdown(data):
         f"- 年级：{data['grade']}",
         f"- 知识点：{data['topic']}",
         f"- 学段：{data['stage']}",
+        f"- 适用范围：{alignment_label(data)}",
+        *(f"- {note}" for note in teacher_alignment_notes(data)),
         "",
         "> 先回顾讲解，再完成练习；遇到不会的题，先写出想到的步骤。",
         "",
@@ -612,6 +665,9 @@ def render_markdown(data):
             lines.append(f"{index}. 【{item['type']}】{item['content']}")
             if item.get("hint"):
                 lines.append(f"   - 提示：{item['hint']}")
+            if item.get("figure"):
+                figure = item["figure"]
+                lines.append(f"\n   ![{figure['alt']}]({quote(figure['file'])})")
             lines.append("")
     has_answers = False
     for key, title, _ in LEVELS:
@@ -622,8 +678,11 @@ def render_markdown(data):
             lines.extend(["## 参考答案与评分要点", ""])
             has_answers = True
         lines.append(f"### {title}")
-        for index, answer in answers:
-            lines.append(f"{index}. {answer}")
+        for index, item in answers:
+            lines.append(f"{index}. {item['answer']}")
+            if item.get("solution_figure"):
+                figure = item["solution_figure"]
+                lines.append(f"\n   ![{figure['alt']}]({quote(figure['file'])})\n")
         lines.append("")
     lines.append(f"> {data['usage_note']}")
     return "\n".join(lines)
@@ -632,7 +691,7 @@ def render_markdown(data):
 def write_docx(path, data):
     try:
         from docx import Document
-        from docx.shared import Pt
+        from docx.shared import Inches, Pt
     except ImportError as exc:
         raise PaperGenerationError(
             "当前环境缺少 python-docx，无法生成 Word 文件。已建议改用 .md 输出，或先运行：python3 scripts/quick_setup.py"
@@ -645,6 +704,9 @@ def write_docx(path, data):
 
     document.add_heading(f"{data['student']}的{data['subject']}练习", 0)
     document.add_paragraph(f"年级：{data['grade']}    学段：{data['stage']}    知识点：{data['topic']}")
+    document.add_paragraph(f"适用范围：{alignment_label(data)}")
+    for note in teacher_alignment_notes(data):
+        document.add_paragraph(note)
     document.add_paragraph("先回顾讲解，再完成练习；遇到不会的题，先写出想到的步骤。")
     if data.get("material"):
         document.add_heading("阅读材料", level=1)
@@ -660,6 +722,9 @@ def write_docx(path, data):
             document.add_paragraph(f"{index}. 【{item['type']}】{item['content']}")
             if item.get("hint"):
                 document.add_paragraph(f"提示：{item['hint']}")
+            if item.get("figure"):
+                shape = document.add_picture(str(figure_source(item["figure"])), width=Inches(5.8))
+                shape._inline.docPr.set("descr", item["figure"]["alt"])
 
     has_answers = False
     for key, title, _ in LEVELS:
@@ -670,11 +735,31 @@ def write_docx(path, data):
             document.add_heading("参考答案与评分要点", level=1)
             has_answers = True
         document.add_heading(title, level=2)
-        for index, answer in answers:
-            document.add_paragraph(f"{index}. {answer}")
+        for index, item in answers:
+            document.add_paragraph(f"{index}. {item['answer']}")
+            if item.get("solution_figure"):
+                shape = document.add_picture(str(figure_source(item["solution_figure"])), width=Inches(5.8))
+                shape._inline.docPr.set("descr", item["solution_figure"]["alt"])
 
     document.add_paragraph(data["usage_note"])
     document.save(path)
+
+
+def export_figures(path, data):
+    exported = copy.deepcopy(data)
+    version = "student" if data["student_copy"] else "teacher"
+    figures_dir = path.with_name(f"{path.stem}-{path.suffix[1:]}-{version}-figures")
+    for items in exported["questions"].values():
+        for item in items:
+            for field in ("figure", "solution_figure"):
+                if field in item:
+                    figure = item[field]
+                    source = figure_source(figure)
+                    figures_dir.mkdir(exist_ok=True)
+                    target = figures_dir / source.name
+                    shutil.copyfile(source, target)
+                    figure["file"] = target.relative_to(path.parent).as_posix()
+    return exported
 
 
 def write_output(output_path, data):
@@ -683,22 +768,25 @@ def write_output(output_path, data):
     suffix = path.suffix.lower()
 
     if suffix == ".json":
-        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        return path
+        exported = export_figures(path, data)
+        path.write_text(json.dumps(exported, ensure_ascii=False, indent=2), encoding="utf-8")
+        return path, exported
     if suffix == ".docx":
         try:
             write_docx(path, data)
-            return path
+            return path, data
         except PaperGenerationError:
             fallback = path.with_suffix(".md")
-            fallback.write_text(render_markdown(data), encoding="utf-8")
+            exported = export_figures(fallback, data)
+            fallback.write_text(render_markdown(exported), encoding="utf-8")
             print(f"提示：Word 依赖不可用，已自动生成 Markdown 文件：{fallback}")
-            return fallback
+            return fallback, exported
 
     if suffix not in [".md", ".txt"]:
         path = path.with_suffix(".md")
-    path.write_text(render_markdown(data), encoding="utf-8")
-    return path
+    exported = export_figures(path, data)
+    path.write_text(render_markdown(exported), encoding="utf-8")
+    return path, exported
 
 
 def positive_int(value):
@@ -711,8 +799,12 @@ def positive_int(value):
     return number
 
 
-def format_examples():
-    lines = ["当前内置专项/推荐主题示例："]
+def format_examples(curated):
+    lines = ["现成试卷："]
+    for subject in SUPPORTED_SUBJECTS:
+        if subject in curated:
+            lines.append(f"- {subject}：{'、'.join(curated[subject])}")
+    lines.append("\n主题索引（其余条目为备课提纲）：")
     for subject in SUPPORTED_SUBJECTS:
         lines.append(f"- {subject}：{'、'.join(EXAMPLE_TOPICS[subject])}")
     lines.append("")
@@ -731,6 +823,9 @@ def parse_args(argv):
     parser.add_argument("--topic", help="知识点主题，例如：最大公因数、阅读理解、现在完成时")
     parser.add_argument("--student", default="同学", help="学生昵称，省略时使用“同学”")
     parser.add_argument("--grade", help="年级，例如：小学五年级、初二、高一")
+    parser.add_argument("--term", choices=tuple(TERMS.values()), help="学期，也可写在年级末尾")
+    parser.add_argument("--textbook", help="明确指定教材，例如：人教版")
+    parser.add_argument("--unit", help="教材单元，例如：分数除法")
     parser.add_argument("--output", help="输出文件路径，支持 .docx/.md/.json")
     parser.add_argument("--basic-count", type=positive_int, default=3, help="基础巩固题数量，默认3")
     parser.add_argument("--improve-count", type=positive_int, default=3, help="能力提高题数量，默认3")
@@ -750,32 +845,34 @@ def parse_args(argv):
 def main(argv=None):
     try:
         args = parse_args(argv or sys.argv[1:])
+        curated = json.loads(CURATED_PAPERS_PATH.read_text(encoding="utf-8"))
         if args.list_examples:
-            print(format_examples())
+            print(format_examples(curated))
             return 0
         args.topic = normalize_text(args.topic, "综合复习")
         args.student = normalize_text(args.student, "同学")
         args.grade = normalize_text(args.grade, "未提供年级")
+        args.textbook = normalize_text(args.textbook, "")
+        args.unit = normalize_text(args.unit, "")
 
         profile = find_topic_profile(args.subject, args.topic)
-        stage = detect_stage(args.grade)
+        stage, grade_number, grade_term = parse_grade(args.grade)
         canonical = profile["topic"] if profile else args.topic
-        curated = json.loads(CURATED_PAPERS_PATH.read_text(encoding="utf-8"))
         stage_papers = curated.get(args.subject, {}).get(canonical, {})
-        ready_math = args.subject == "数学" and canonical == GCD_TOPIC
-        supported_stages = list(stage_papers) or (["小学"] if ready_math else [])
-        if supported_stages and stage not in supported_stages:
-            stages = "、".join(supported_stages)
+        if stage_papers and stage not in stage_papers:
+            stages = "、".join(stage_papers)
             raise PaperGenerationError(f"“{canonical}”的现成试卷适用学段为{stages}。请核对年级，或结合学生已学内容另外编写适龄题目。")
-        paper = stage_papers.get(stage)
+        paper = stage_papers.get(stage, {})
+        if args.student_copy and not paper:
+            raise PaperGenerationError(f"“{canonical}”目前只有备课提纲。请先补齐题干、材料及答案，再制作学生卷。去掉 --student-copy 可查看提纲。")
+        alignment = resolve_alignment(args, paper, grade_number, grade_term)
         counts = (args.basic_count, args.improve_count, args.challenge_count)
         if paper:
             questions = trim_questions(paper["questions"], *counts)
         else:
             questions = generate_questions(args.subject, canonical, args.grade, *counts, profile=profile)
-        material = paper.get("material") if paper else None
-        data = build_output_data(args, stage, questions, bool(paper) or ready_math, material)
-        saved_path = write_output(args.output, data)
+        data = build_output_data(args, stage, questions, paper, alignment)
+        saved_path, data = write_output(args.output, data)
 
         print(json.dumps(data, ensure_ascii=False, indent=2))
         print(f"\n练习已生成：{saved_path}")

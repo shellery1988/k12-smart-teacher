@@ -1,7 +1,7 @@
 # K12 Smart Teacher - 智能老师辅导系统
 
 [![Skill](https://img.shields.io/badge/Skill-k12--smart--teacher-blue)](https://skillhub.cn)
-[![Version](https://img.shields.io/badge/Version-1.1.0-brightgreen)](https://skillhub.cn)
+[![Version](https://img.shields.io/badge/Version-1.2.0-brightgreen)](https://skillhub.cn)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-WorkBuddy%20%7C%20OpenClaw%20%7C%20ClaudeCode-orange)](https://skillhub.cn)
 
@@ -82,7 +82,8 @@
 
 - 作业照片识别依赖图片清晰度；看不清时会请你补图或输入题目。
 - Word文件依赖 `python-docx`；缺少依赖时会自动降级生成Markdown，不会直接中断。
-- 可直接打印的试卷覆盖小学最大公因数、初中浮力和小学至高中语文阅读理解。其余主题由脚本生成备课提纲，发给学生前需补齐题干、材料和答案或评分点。
+- 现成试卷覆盖小学五至六年级最大公因数、六年级分数应用题、八至九年级浮力和小学三年级至高中语文阅读理解。其余主题由脚本生成备课提纲，发给学生前需补齐题干、材料和答案或评分点。
+- 可按人教版六年级上册「分数除法」选题。题目为原创练习，教材对应关系依据教育部发布的章节资料。其他教材与单元可结合用户提供的目录或原题定制。[教材章节依据](https://www.moe.gov.cn/jyb_xxgk/s5743/s5744/A06/202304/W020230420309231498801.pdf#page=92)
 - 作业识别与互动讲解由宿主 AI 执行。命令行脚本负责生成文件和汇总已记录的学习证据。
 
 ---
@@ -142,10 +143,10 @@ k12-smart-teacher/
 ├── references/
 │   ├── math_knowledge.md       # 数学知识点库
 │   ├── balanced_topic_bank.json # 九大学科均衡主题题库索引
-│   ├── curated_papers.json      # 可直接作答的浮力、语文阅读试卷
+│   ├── curated_papers.json      # 年级、教材、完整题目和教学图索引
 │   ├── subject_identification.md  # 学科识别指南
 │   └── video_resources.md      # 视频资源推荐指南
-└── assets/                     # 资源文件目录
+└── assets/diagrams/            # 分数、彩带和浮力的题图与讲解图
 ```
 
 ---
@@ -155,10 +156,12 @@ k12-smart-teacher/
 ```bash
 python3 scripts/generate_paper.py \
   --subject 数学 \
-  --topic 最大公因数 \
-  --grade 五年级 \
+  --topic 分数应用题 \
+  --grade 六年级上册 \
+  --textbook 人教版 \
+  --unit 分数除法 \
   --student-copy \
-  --output 练习/最大公因数.docx
+  --output 练习/分数应用题.docx
 ```
 
 查看内置专项/推荐主题：
@@ -174,7 +177,7 @@ python3 scripts/generate_paper.py --list-examples
 
 如果 `.docx` 依赖不可用，脚本会自动生成同名 `.md` 文件，并给出中文提示。
 
-学生卷使用 `--student-copy` 隐去答案和提示。省略该参数可生成带答案或评分要点的家长、教师版。完整文件示例见 [OUTPUT_EXAMPLES.md](OUTPUT_EXAMPLES.md)。
+学生卷使用 `--student-copy` 隐去答案、提示和讲解图。省略该参数可生成带答案或评分要点的家长、教师版。Word 嵌入图形，分享 Markdown 或 JSON 时请同时发送相邻的图片目录。完整文件示例见 [OUTPUT_EXAMPLES.md](OUTPUT_EXAMPLES.md)。
 
 ---
 
