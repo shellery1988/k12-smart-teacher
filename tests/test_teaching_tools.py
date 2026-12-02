@@ -1,12 +1,15 @@
 import importlib.util
+import io
 import json
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import unquote
 
 
@@ -158,6 +161,26 @@ class TeachingToolsTest(unittest.TestCase):
         figure = self.directory / unquote(links[0])
         self.assertEqual(figure.name, "fraction-tank-problem.png")
         self.assertEqual([item.name for item in figure.parent.iterdir()], [figure.name])
+
+    def test_text_release_checks_downloaded_figure_and_keeps_an_offline_alternative(self):
+        script = runpy.run_path(str(ROOT / "scripts" / "generate_paper.py"))
+        read_bytes = script["read_figure_bytes"]
+        figure = {"file": "assets/diagrams/fraction-tank-problem.png", "alt": "五格中三格共 18 升"}
+        public_bytes = (ROOT / figure["file"]).read_bytes()
+        target = self.directory / "worksheet.md"
+        data = {"student_copy": True, "questions": {"basic": [{"figure": figure}]}}
+        stub = read_bytes.__globals__
+        with patch.dict(stub, {"figure_source": lambda _: self.directory / "fraction-tank-problem.png",
+                               "urlopen": lambda *args, **kwargs: io.BytesIO(public_bytes)}):
+            exported = script["export_figures"](target, data)
+        copied = exported["questions"]["basic"][0]["figure"]
+        self.assertEqual((target.parent / copied["file"]).read_bytes(), public_bytes)
+        for untrusted_data in (b"", b"unexpected image data"):
+            with patch.dict(stub, {"figure_source": lambda _: self.directory / "fraction-tank-problem.png",
+                                   "urlopen": lambda *args, **kwargs: io.BytesIO(untrusted_data)}):
+                offline = script["export_figures"](target, data)["questions"]["basic"][0]["figure"]
+            self.assertTrue(offline["online_only"])
+            self.assertIn(figure["alt"], script["markdown_figure"](offline))
 
     @unittest.skipUnless(importlib.util.find_spec("docx"), "python-docx 未安装")
     def test_word_student_and_teacher_embed_the_right_figures(self):

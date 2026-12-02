@@ -2,11 +2,13 @@
 
 ## 教学图
 
+源仓库的图片位于 `assets/diagrams/`。SkillHub 安装包可使用下表中的同名公开图片。
+
 | 知识点 | 题图 | 讲解图 |
 | --- | --- | --- |
-| 最大公因数 | [72 和 54 厘米彩带](../assets/diagrams/gcd-ribbons-problem.png) | [各段等长](../assets/diagrams/gcd-ribbons-solution.png) |
-| 分数应用题 | [前 3 格共 18 升](../assets/diagrams/fraction-tank-problem.png) | [标出每格与整箱容量](../assets/diagrams/fraction-tank-solution.png) |
-| 浮力 | [总体积与浸入体积](../assets/diagrams/buoyancy-volume-problem.png) | [标出排水体积](../assets/diagrams/buoyancy-volume-solution.png) |
+| 最大公因数 | [72 和 54 厘米彩带](https://raw.githubusercontent.com/shellery1988/k12-smart-teacher/297ec878f8cf986e2969e5324c8346e090568092/assets/diagrams/gcd-ribbons-problem.png) | [各段等长](https://raw.githubusercontent.com/shellery1988/k12-smart-teacher/297ec878f8cf986e2969e5324c8346e090568092/assets/diagrams/gcd-ribbons-solution.png) |
+| 分数应用题 | [前 3 格共 18 升](https://raw.githubusercontent.com/shellery1988/k12-smart-teacher/297ec878f8cf986e2969e5324c8346e090568092/assets/diagrams/fraction-tank-problem.png) | [标出每格与整箱容量](https://raw.githubusercontent.com/shellery1988/k12-smart-teacher/297ec878f8cf986e2969e5324c8346e090568092/assets/diagrams/fraction-tank-solution.png) |
+| 浮力 | [总体积与浸入体积](https://raw.githubusercontent.com/shellery1988/k12-smart-teacher/297ec878f8cf986e2969e5324c8346e090568092/assets/diagrams/buoyancy-volume-problem.png) | [标出排水体积](https://raw.githubusercontent.com/shellery1988/k12-smart-teacher/297ec878f8cf986e2969e5324c8346e090568092/assets/diagrams/buoyancy-volume-solution.png) |
 
 ## 小学数学分数应用题
 

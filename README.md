@@ -179,6 +179,8 @@ python3 scripts/generate_paper.py --list-examples
 
 学生卷使用 `--student-copy` 隐去答案、提示和讲解图。省略该参数可生成带答案或评分要点的家长、教师版。Word 嵌入图形，分享 Markdown 或 JSON 时请同时发送相邻的图片目录。完整文件示例见 [OUTPUT_EXAMPLES.md](OUTPUT_EXAMPLES.md)。
 
+从 SkillHub 安装时，生成器会读取并校验 GitHub 上的公开教学图。图片不可用时，试卷保留图示的文字说明。
+
 ---
 
 ## 🛠️ 依赖说明

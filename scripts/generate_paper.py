@@ -11,12 +11,14 @@
 
 import argparse
 import copy
+import hashlib
+import io
 import json
 import re
-import shutil
 import sys
 from pathlib import Path
 from urllib.parse import quote
+from urllib.request import urlopen
 
 
 SUPPORTED_SUBJECTS = ["语文", "数学", "英语", "物理", "化学", "生物", "历史", "地理", "政治"]
@@ -24,6 +26,17 @@ SKILL_ROOT = Path(__file__).resolve().parents[1]
 BALANCED_BANK_PATH = SKILL_ROOT / "references" / "balanced_topic_bank.json"
 CURATED_PAPERS_PATH = SKILL_ROOT / "references" / "curated_papers.json"
 FIGURES_DIR = SKILL_ROOT / "assets" / "diagrams"
+FIGURES_REVISION = "297ec878f8cf986e2969e5324c8346e090568092"
+FIGURES_URL = f"https://raw.githubusercontent.com/shellery1988/k12-smart-teacher/{FIGURES_REVISION}/"
+# SkillHub 的文本发布包通过公开资源地址获取同一份教学图。
+FIGURE_CHECKSUMS = {
+    "buoyancy-volume-problem.png": "40770228462ed3221761d922597bed82adf4de5548ac62810817ffc05254ae5b",
+    "buoyancy-volume-solution.png": "5682aa6d288556da9a9ed4345c3d83c882a59ced2746dbb074de51bb3a4d7615",
+    "fraction-tank-problem.png": "eff08aae0842cab9cb61fe571dc9e2599f79792a5ba516caef4d0bf42abf809f",
+    "fraction-tank-solution.png": "354d8606303402e78e1018a01ac47011ab7180b784985e9f206f685c445274f7",
+    "gcd-ribbons-problem.png": "9bde8c1042be8a1ee05b1e3f908278b83020e431b33851d0f106f86504d2b9e0",
+    "gcd-ribbons-solution.png": "b981c51e046e32ccdfa6b51268b6bbcaafd5eb5ce829b23cf5f514dcba34747b",
+}
 CHINESE_GRADES = ("一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二")
 TERMS = {"上": "上册", "下": "下册"}
 LEVELS = [
@@ -543,9 +556,23 @@ def generate_questions(subject, topic, grade, basic_count, improve_count, challe
 def figure_source(figure):
     relative = Path(figure["file"])
     path = SKILL_ROOT / relative
-    if relative.is_absolute() or path.parent != FIGURES_DIR or path.suffix != ".png" or not path.is_file():
+    if relative.is_absolute() or path.parent != FIGURES_DIR or path.name not in FIGURE_CHECKSUMS:
         raise PaperGenerationError(f"题库中的教学图不可用：{relative}。")
     return path
+
+
+def read_figure_bytes(figure):
+    local = figure_source(figure)
+    if local.is_file():
+        return local.read_bytes()
+    try:
+        with urlopen(FIGURES_URL + figure["file"], timeout=3) as response:
+            data = response.read(1024 * 1024)
+    except OSError:
+        return None
+    if hashlib.sha256(data).hexdigest() == FIGURE_CHECKSUMS[local.name]:
+        return data
+    return None
 
 
 def validate_questions(questions, ready):
@@ -641,6 +668,12 @@ def teacher_alignment_notes(data):
     return notes
 
 
+def markdown_figure(figure):
+    if figure.get("online_only"):
+        return f"{figure['alt']} [打开教学图]({figure['file']})"
+    return f"![{figure['alt']}]({quote(figure['file'])})"
+
+
 def render_markdown(data):
     lines = [
         f"# {data['student']}的{data['subject']}练习",
@@ -666,8 +699,7 @@ def render_markdown(data):
             if item.get("hint"):
                 lines.append(f"   - 提示：{item['hint']}")
             if item.get("figure"):
-                figure = item["figure"]
-                lines.append(f"\n   ![{figure['alt']}]({quote(figure['file'])})")
+                lines.append(f"\n   {markdown_figure(item['figure'])}")
             lines.append("")
     has_answers = False
     for key, title, _ in LEVELS:
@@ -681,8 +713,7 @@ def render_markdown(data):
         for index, item in answers:
             lines.append(f"{index}. {item['answer']}")
             if item.get("solution_figure"):
-                figure = item["solution_figure"]
-                lines.append(f"\n   ![{figure['alt']}]({quote(figure['file'])})\n")
+                lines.append(f"\n   {markdown_figure(item['solution_figure'])}\n")
         lines.append("")
     lines.append(f"> {data['usage_note']}")
     return "\n".join(lines)
@@ -708,6 +739,15 @@ def write_docx(path, data):
     for note in teacher_alignment_notes(data):
         document.add_paragraph(note)
     document.add_paragraph("先回顾讲解，再完成练习；遇到不会的题，先写出想到的步骤。")
+
+    def add_figure(figure):
+        image = read_figure_bytes(figure)
+        if image is None:
+            document.add_paragraph(figure["alt"])
+            return
+        shape = document.add_picture(io.BytesIO(image), width=Inches(5.8))
+        shape._inline.docPr.set("descr", figure["alt"])
+
     if data.get("material"):
         document.add_heading("阅读材料", level=1)
         for paragraph in data["material"].split("\n\n"):
@@ -723,8 +763,7 @@ def write_docx(path, data):
             if item.get("hint"):
                 document.add_paragraph(f"提示：{item['hint']}")
             if item.get("figure"):
-                shape = document.add_picture(str(figure_source(item["figure"])), width=Inches(5.8))
-                shape._inline.docPr.set("descr", item["figure"]["alt"])
+                add_figure(item["figure"])
 
     has_answers = False
     for key, title, _ in LEVELS:
@@ -738,8 +777,7 @@ def write_docx(path, data):
         for index, item in answers:
             document.add_paragraph(f"{index}. {item['answer']}")
             if item.get("solution_figure"):
-                shape = document.add_picture(str(figure_source(item["solution_figure"])), width=Inches(5.8))
-                shape._inline.docPr.set("descr", item["solution_figure"]["alt"])
+                add_figure(item["solution_figure"])
 
     document.add_paragraph(data["usage_note"])
     document.save(path)
@@ -754,10 +792,15 @@ def export_figures(path, data):
             for field in ("figure", "solution_figure"):
                 if field in item:
                     figure = item[field]
+                    image = read_figure_bytes(figure)
+                    if image is None:
+                        figure["file"] = FIGURES_URL + figure["file"]
+                        figure["online_only"] = True
+                        continue
                     source = figure_source(figure)
                     figures_dir.mkdir(exist_ok=True)
                     target = figures_dir / source.name
-                    shutil.copyfile(source, target)
+                    target.write_bytes(image)
                     figure["file"] = target.relative_to(path.parent).as_posix()
     return exported
 
